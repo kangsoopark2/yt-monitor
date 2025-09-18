@@ -1,0 +1,50 @@
+version: "3.9"
+services:
+  db:
+    image: timescale/timescaledb:2.15.2-pg15
+    environment:
+      - POSTGRES_USER=yt
+      - POSTGRES_PASSWORD=ytpw
+      - POSTGRES_DB=ytmon
+    ports:
+      - "5432:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yt -d ytmon"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+psycopg://yt:ytpw@db:5432/ytmon
+      - YT_API_KEY=${YT_API_KEY}
+      - OAUTH_CLIENT_ID=${OAUTH_CLIENT_ID}
+      - OAUTH_CLIENT_SECRET=${OAUTH_CLIENT_SECRET}
+      - OAUTH_REDIRECT_URI=http://localhost:8000/oauth2/callback
+      - TZ=Asia/Seoul
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./sql:/docker-entrypoint-initdb.d:ro
+
+  ui:
+    build: ./ui
+    depends_on: [api]
+    environment:
+      - DATABASE_URL=postgresql+psycopg://yt:ytpw@db:5432/ytmon
+      - YT_API_KEY=${YT_API_KEY}
+      - API_BASE=http://api:8000
+      - TZ=Asia/Seoul
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./ui:/app
+
+volumes:
+  dbdata:

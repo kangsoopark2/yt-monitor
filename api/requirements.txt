@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+pydantic>=2
+sqlalchemy>=2.0
+psycopg[binary]
+alembic
+httpx
+google-api-python-client
+google-auth
+google-auth-oauthlib
+apscheduler
+python-dateutil
+isodate

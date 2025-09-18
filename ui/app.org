@@ -1,0 +1,81 @@
+import os
+import pandas as pd
+import plotly.express as px
+from sqlalchemy import create_engine
+import streamlit as st
+from datetime import date
+
+DB_URL = os.environ.get("DATABASE_URL", "postgresql+psycopg://yt:ytpw@db:5432/ytmon")
+engine = create_engine(DB_URL)
+
+st.set_page_config(page_title="YouTube Monitor", layout="wide")
+st.title("YouTube 분석 모니터링")
+
+with st.sidebar:
+    st.header("필터")
+    q = st.text_input("키워드")
+    ch = st.text_input("채널 ID 콤마구분")
+    from_dt = st.date_input("시작일", value=date.today())
+    to_dt = st.date_input("종료일", value=date.today())
+    run = st.button("조회")
+
+if run:
+    sql = '''
+    SELECT v.video_id, v.title, v.channel_id, v.published_at,
+           s.view_count, s.like_count, s.comment_count
+    FROM yt_video v
+    JOIN LATERAL (
+      SELECT * FROM yt_video_public_stats s2
+      WHERE s2.video_id = v.video_id
+      ORDER BY captured_at DESC LIMIT 1
+    ) s ON true
+    WHERE v.published_at BETWEEN :a AND :b
+    '''
+    params = {"a": f"{from_dt} 00:00:00+00", "b": f"{to_dt} 23:59:59+00"}
+    if q:
+        sql += " AND v.title ILIKE :q"
+        params["q"] = f"%{q}%"
+    if ch:
+        ids = [x.strip() for x in ch.split(",") if x.strip()]
+        sql += " AND v.channel_id = ANY(:chs)"
+        params["chs"] = ids
+
+    df = pd.read_sql(sql, engine, params=params)
+    st.subheader("영상 표")
+    st.dataframe(df, use_container_width=True)
+
+    ts = pd.read_sql('''
+      SELECT ts, dim_id as id, metric, value
+      FROM yt_metrics_ts
+      WHERE metric IN ('views','watch_time_minutes')
+        AND ts BETWEEN :a AND :b
+    ''', engine, params=params)
+
+    if len(ts) > 0:
+        st.subheader("시계열")
+        fig = px.line(ts, x="ts", y="value", color="metric")
+        st.plotly_chart(fig, use_container_width=True)
+
+    agg = pd.read_sql('''
+      SELECT v.channel_id, COUNT(*) as videos,
+             SUM(s.view_count)::bigint as total_views
+      FROM yt_video v
+      JOIN LATERAL (
+        SELECT * FROM yt_video_public_stats s2
+        WHERE s2.video_id = v.video_id
+        ORDER BY captured_at DESC LIMIT 1
+      ) s ON true
+      WHERE v.published_at BETWEEN :a AND :b
+      GROUP BY 1
+      ORDER BY total_views DESC
+    ''', engine, params=params)
+    st.subheader("채널 집계")
+    st.dataframe(agg, use_container_width=True)
+
+st.sidebar.markdown("---")
+st.sidebar.markdown("초기화 버튼으로 DB 스키마를 생성할 수 있습니다.")
+if st.sidebar.button("DB 초기화 실행"):
+    import requests
+    api_base = os.environ.get("API_BASE", "http://api:8000")
+    r = requests.post(f"{api_base}/initdb", timeout=30)
+    st.sidebar.write(r.json())

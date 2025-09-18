@@ -1,0 +1,8 @@
+streamlit
+pandas
+numpy
+plotly
+requests
+psycopg[binary]
+SQLAlchemy>=2.0
+python-dateutil
